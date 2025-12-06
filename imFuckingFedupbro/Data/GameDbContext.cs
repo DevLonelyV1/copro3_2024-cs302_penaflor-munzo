@@ -1,3 +1,4 @@
+//database namin sir
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -13,6 +14,12 @@ public class CharacterEntity
     public string? BodyType { get; set; }
     public string? WeightAdj { get; set; }
     public string? HeightAdj { get; set; }
+
+
+    public string? FOV { get; set; }
+    public string? Gender { get; set; }
+    public string? Traits { get; set; }
+
 
     public string? HairColor { get; set; }
     public string? Shirt { get; set; }
@@ -32,6 +39,7 @@ public class CharacterEntity
     public string? Trinkets { get; set; }
     public string? Pets { get; set; }
 
+    public bool? ColorBlindVision { get; set; }
     public string? SpecialAbility { get; set; }
 
     public DateTime CreatedAt { get; set; }
@@ -71,6 +79,9 @@ CREATE TABLE IF NOT EXISTS Characters (
     BodyType TEXT,
     WeightAdj TEXT,
     HeightAdj TEXT,
+    FOV TEXT,
+    Gender TEXT,
+    Traits TEXT,
     HairColor TEXT,
     Shirt TEXT,
     Pants TEXT,
@@ -88,11 +99,41 @@ CREATE TABLE IF NOT EXISTS Characters (
     Parachute TEXT,
     Trinkets TEXT,
     Pets TEXT,
-    SpecialAbility TEXT,
+    ColorBlindVision INTEGER,
+    SpecialAbilityName TEXT,
     CreatedAt TEXT
 );
 ";
         cmd.ExecuteNonQuery();
+
+        AddMissingColumns();
+    }
+
+    private void AddMissingColumns()
+    {
+        var columnsToAdd = new[]
+        {
+            ("FOV", "TEXT"),
+            ("Gender", "TEXT"),
+            ("Traits", "TEXT"),
+            ("ColorBlindVision", "INTEGER"),
+            ("SpecialAbilityName", "TEXT"),
+        };
+
+        foreach (var (columnName, columnType) in columnsToAdd)
+        {
+            try
+            {
+                using var cmd = connection.CreateCommand();
+                cmd.CommandText = $"ALTER TABLE Characters ADD COLUMN {columnName} {columnType}";
+                cmd.ExecuteNonQuery();
+            }
+            catch (SqliteException ex) when (ex.SqliteErrorCode == 1) // SQLITE_ERROR, column may already exist
+            {
+                // Column already exists, ignore
+                continue;
+            }
+        }
     }
 
     public int InsertCharacter(CharacterEntity entity)
@@ -102,13 +143,18 @@ CREATE TABLE IF NOT EXISTS Characters (
             using var tx = connection.BeginTransaction();
             using var cmd = connection.CreateCommand();
             cmd.Transaction = tx;
-            cmd.CommandText = @"INSERT INTO Characters (Name, Age, BodyType, WeightAdj, HeightAdj, HairColor, Shirt, Pants, Markings, Cosmetics, Helmet, ArmorType, ShoeType, MaskType, ArmorWeight, Backpack, Gloves, Goggles, WeaponType, Parachute, Trinkets, Pets, SpecialAbility, CreatedAt)
-VALUES (@Name, @Age, @BodyType, @WeightAdj, @HeightAdj, @HairColor, @Shirt, @Pants, @Markings, @Cosmetics, @Helmet, @ArmorType, @ShoeType, @MaskType, @ArmorWeight, @Backpack, @Gloves, @Goggles, @WeaponType, @Parachute, @Trinkets, @Pets, @SpecialAbility, @CreatedAt);";
+            cmd.CommandText = @"INSERT INTO Characters (Name, Age, BodyType, WeightAdj, HeightAdj, FOV, Gender, Traits, HairColor, Shirt, Pants, Markings, Cosmetics, Helmet, ArmorType, ShoeType, MaskType, ArmorWeight, Backpack, Gloves, Goggles, WeaponType, Parachute, Trinkets, Pets, ColorBlindVision, SpecialAbilityName, CreatedAt)
+VALUES (@Name, @Age, @BodyType, @WeightAdj, @HeightAdj, @FOV, @Gender, @Traits, @HairColor, @Shirt, @Pants, @Markings, @Cosmetics, @Helmet, @ArmorType, @ShoeType, @MaskType, @ArmorWeight, @Backpack, @Gloves, @Goggles, @WeaponType, @Parachute, @Trinkets, @Pets, @ColorBlindVision, @SpecialAbilityName, @CreatedAt);";
             cmd.Parameters.AddWithValue("@Name", entity.Name);
             cmd.Parameters.AddWithValue("@Age", entity.Age);
             cmd.Parameters.AddWithValue("@BodyType", entity.BodyType ?? string.Empty);
             cmd.Parameters.AddWithValue("@WeightAdj", entity.WeightAdj ?? string.Empty);
             cmd.Parameters.AddWithValue("@HeightAdj", entity.HeightAdj ?? string.Empty);
+
+            cmd.Parameters.AddWithValue("@FOV", entity.FOV ?? string.Empty);
+            cmd.Parameters.AddWithValue("@Gender", entity.Gender ?? string.Empty);
+            cmd.Parameters.AddWithValue("@Traits", entity.Traits ?? string.Empty);
+
             cmd.Parameters.AddWithValue("@HairColor", entity.HairColor ?? string.Empty);
             cmd.Parameters.AddWithValue("@Shirt", entity.Shirt ?? string.Empty);
             cmd.Parameters.AddWithValue("@Pants", entity.Pants ?? string.Empty);
@@ -126,12 +172,18 @@ VALUES (@Name, @Age, @BodyType, @WeightAdj, @HeightAdj, @HairColor, @Shirt, @Pan
             cmd.Parameters.AddWithValue("@Parachute", entity.Parachute ?? string.Empty);
             cmd.Parameters.AddWithValue("@Trinkets", entity.Trinkets ?? string.Empty);
             cmd.Parameters.AddWithValue("@Pets", entity.Pets ?? string.Empty);
-            cmd.Parameters.AddWithValue("@SpecialAbility", entity.SpecialAbility ?? string.Empty);
+
+            // store ColorBlindVision as INTEGER 0/1 or NULL
+            if (entity.ColorBlindVision.HasValue)
+                cmd.Parameters.AddWithValue("@ColorBlindVision", entity.ColorBlindVision.Value ? 1 : 0);
+            else
+                cmd.Parameters.AddWithValue("@ColorBlindVision", DBNull.Value);
+
+            cmd.Parameters.AddWithValue("@SpecialAbilityName", entity.SpecialAbility ?? string.Empty);
             cmd.Parameters.AddWithValue("@CreatedAt", (entity.CreatedAt == default ? DateTime.UtcNow : entity.CreatedAt).ToString("o"));
 
             cmd.ExecuteNonQuery();
 
-            // retrieve last insert id
             cmd.CommandText = "SELECT last_insert_rowid();";
             var scalar = cmd.ExecuteScalar();
             var id = Convert.ToInt32(scalar);
@@ -166,6 +218,9 @@ VALUES (@Name, @Age, @BodyType, @WeightAdj, @HeightAdj, @HairColor, @Shirt, @Pan
                     BodyType = reader.IsDBNull(reader.GetOrdinal("BodyType")) ? null : reader.GetString(reader.GetOrdinal("BodyType")),
                     WeightAdj = reader.IsDBNull(reader.GetOrdinal("WeightAdj")) ? null : reader.GetString(reader.GetOrdinal("WeightAdj")),
                     HeightAdj = reader.IsDBNull(reader.GetOrdinal("HeightAdj")) ? null : reader.GetString(reader.GetOrdinal("HeightAdj")),
+                    FOV = reader.IsDBNull(reader.GetOrdinal("FOV")) ? null : reader.GetString(reader.GetOrdinal("FOV")),
+                    Gender = reader.IsDBNull(reader.GetOrdinal("Gender")) ? null : reader.GetString(reader.GetOrdinal("Gender")),
+                    Traits = reader.IsDBNull(reader.GetOrdinal("Traits")) ? null : reader.GetString(reader.GetOrdinal("Traits")),
                     HairColor = reader.IsDBNull(reader.GetOrdinal("HairColor")) ? null : reader.GetString(reader.GetOrdinal("HairColor")),
                     Shirt = reader.IsDBNull(reader.GetOrdinal("Shirt")) ? null : reader.GetString(reader.GetOrdinal("Shirt")),
                     Pants = reader.IsDBNull(reader.GetOrdinal("Pants")) ? null : reader.GetString(reader.GetOrdinal("Pants")),
@@ -183,7 +238,8 @@ VALUES (@Name, @Age, @BodyType, @WeightAdj, @HeightAdj, @HairColor, @Shirt, @Pan
                     Parachute = reader.IsDBNull(reader.GetOrdinal("Parachute")) ? null : reader.GetString(reader.GetOrdinal("Parachute")),
                     Trinkets = reader.IsDBNull(reader.GetOrdinal("Trinkets")) ? null : reader.GetString(reader.GetOrdinal("Trinkets")),
                     Pets = reader.IsDBNull(reader.GetOrdinal("Pets")) ? null : reader.GetString(reader.GetOrdinal("Pets")),
-                    SpecialAbility = reader.IsDBNull(reader.GetOrdinal("SpecialAbility")) ? null : reader.GetString(reader.GetOrdinal("SpecialAbility")),
+                    SpecialAbility = reader.IsDBNull(reader.GetOrdinal("SpecialAbilityName")) ? null : reader.GetString(reader.GetOrdinal("SpecialAbilityName")),
+                    ColorBlindVision = reader.IsDBNull(reader.GetOrdinal("ColorBlindVision")) ? null : (bool?)(reader.GetInt32(reader.GetOrdinal("ColorBlindVision")) != 0),
                     CreatedAt = reader.IsDBNull(reader.GetOrdinal("CreatedAt")) ? DateTime.MinValue : DateTime.Parse(reader.GetString(reader.GetOrdinal("CreatedAt")))
                 };
                 list.Add(c);
@@ -214,6 +270,9 @@ VALUES (@Name, @Age, @BodyType, @WeightAdj, @HeightAdj, @HairColor, @Shirt, @Pan
                     BodyType = reader.IsDBNull(reader.GetOrdinal("BodyType")) ? null : reader.GetString(reader.GetOrdinal("BodyType")),
                     WeightAdj = reader.IsDBNull(reader.GetOrdinal("WeightAdj")) ? null : reader.GetString(reader.GetOrdinal("WeightAdj")),
                     HeightAdj = reader.IsDBNull(reader.GetOrdinal("HeightAdj")) ? null : reader.GetString(reader.GetOrdinal("HeightAdj")),
+                    FOV = reader.IsDBNull(reader.GetOrdinal("FOV")) ? null : reader.GetString(reader.GetOrdinal("FOV")),
+                    Gender = reader.IsDBNull(reader.GetOrdinal("Gender")) ? null : reader.GetString(reader.GetOrdinal("Gender")),
+                    Traits = reader.IsDBNull(reader.GetOrdinal("Traits")) ? null : reader.GetString(reader.GetOrdinal("Traits")),
                     HairColor = reader.IsDBNull(reader.GetOrdinal("HairColor")) ? null : reader.GetString(reader.GetOrdinal("HairColor")),
                     Shirt = reader.IsDBNull(reader.GetOrdinal("Shirt")) ? null : reader.GetString(reader.GetOrdinal("Shirt")),
                     Pants = reader.IsDBNull(reader.GetOrdinal("Pants")) ? null : reader.GetString(reader.GetOrdinal("Pants")),
@@ -231,7 +290,8 @@ VALUES (@Name, @Age, @BodyType, @WeightAdj, @HeightAdj, @HairColor, @Shirt, @Pan
                     Parachute = reader.IsDBNull(reader.GetOrdinal("Parachute")) ? null : reader.GetString(reader.GetOrdinal("Parachute")),
                     Trinkets = reader.IsDBNull(reader.GetOrdinal("Trinkets")) ? null : reader.GetString(reader.GetOrdinal("Trinkets")),
                     Pets = reader.IsDBNull(reader.GetOrdinal("Pets")) ? null : reader.GetString(reader.GetOrdinal("Pets")),
-                    SpecialAbility = reader.IsDBNull(reader.GetOrdinal("SpecialAbility")) ? null : reader.GetString(reader.GetOrdinal("SpecialAbility")),
+                    SpecialAbility = reader.IsDBNull(reader.GetOrdinal("SpecialAbilityName")) ? null : reader.GetString(reader.GetOrdinal("SpecialAbilityName")),
+                    ColorBlindVision = reader.IsDBNull(reader.GetOrdinal("ColorBlindVision")) ? null : (bool?)(reader.GetInt32(reader.GetOrdinal("ColorBlindVision")) != 0),
                     CreatedAt = reader.IsDBNull(reader.GetOrdinal("CreatedAt")) ? DateTime.MinValue : DateTime.Parse(reader.GetString(reader.GetOrdinal("CreatedAt")))
                 };
             }
@@ -279,6 +339,9 @@ Age = @Age,
 BodyType = @BodyType,
 WeightAdj = @WeightAdj,
 HeightAdj = @HeightAdj,
+FOV = @FOV,
+Gender = @Gender,
+Traits = @Traits,
 HairColor = @HairColor,
 Shirt = @Shirt,
 Pants = @Pants,
@@ -296,7 +359,8 @@ WeaponType = @WeaponType,
 Parachute = @Parachute,
 Trinkets = @Trinkets,
 Pets = @Pets,
-SpecialAbility = @SpecialAbility,
+SpecialAbilityName = @SpecialAbilityName,
+ColorBlindVision = @ColorBlindVision,
 CreatedAt = @CreatedAt
 WHERE Id = @Id";
 
@@ -305,6 +369,9 @@ WHERE Id = @Id";
             cmd.Parameters.AddWithValue("@BodyType", entity.BodyType ?? string.Empty);
             cmd.Parameters.AddWithValue("@WeightAdj", entity.WeightAdj ?? string.Empty);
             cmd.Parameters.AddWithValue("@HeightAdj", entity.HeightAdj ?? string.Empty);
+            cmd.Parameters.AddWithValue("@FOV", entity.FOV ?? string.Empty);
+            cmd.Parameters.AddWithValue("@Gender", entity.Gender ?? string.Empty);
+            cmd.Parameters.AddWithValue("@Traits", entity.Traits ?? string.Empty);
             cmd.Parameters.AddWithValue("@HairColor", entity.HairColor ?? string.Empty);
             cmd.Parameters.AddWithValue("@Shirt", entity.Shirt ?? string.Empty);
             cmd.Parameters.AddWithValue("@Pants", entity.Pants ?? string.Empty);
@@ -322,7 +389,11 @@ WHERE Id = @Id";
             cmd.Parameters.AddWithValue("@Parachute", entity.Parachute ?? string.Empty);
             cmd.Parameters.AddWithValue("@Trinkets", entity.Trinkets ?? string.Empty);
             cmd.Parameters.AddWithValue("@Pets", entity.Pets ?? string.Empty);
-            cmd.Parameters.AddWithValue("@SpecialAbility", entity.SpecialAbility ?? string.Empty);
+            cmd.Parameters.AddWithValue("@SpecialAbilityName", entity.SpecialAbility ?? string.Empty);
+            if (entity.ColorBlindVision.HasValue)
+                cmd.Parameters.AddWithValue("@ColorBlindVision", entity.ColorBlindVision.Value ? 1 : 0);
+            else
+                cmd.Parameters.AddWithValue("@ColorBlindVision", DBNull.Value);
             cmd.Parameters.AddWithValue("@CreatedAt", (entity.CreatedAt == default ? DateTime.UtcNow : entity.CreatedAt).ToString("o"));
             cmd.Parameters.AddWithValue("@Id", entity.Id);
 

@@ -1,12 +1,15 @@
-﻿using System; // Provides core types and APIs (Object, String, Exception, Console, etc.). 
-using System.Globalization; // for parse Contains culture-aware formatting/parsing helpers (CultureInfo, DateTimeFormatInfo, NumberFormatInfo)
-using System.Numerics; // Adds high-precision and SIMD numeric types (BigInteger, Vector<T>, Complex). 
-using System.Text; // for StringBuilder and text encoding (StringBuilder, Encoding, Decoder, Encoder).
-using System.Threading; // for threading and synchronization (Thread, ThreadPool, Mutex, Semaphore, Monitor).
-using System.Linq; // for LINQ query capabilities (Enumerable, Queryable, etc.). 
-using System.Reflection; // 
-using System.Linq.Expressions;  // for reflection and metadata inspection (Assembly, Type, MethodInfo, PropertyInfo).
-using Microsoft.Data.Sqlite; // 
+﻿//program namin sir
+
+using System;
+using System.Globalization;
+using System.Numerics;
+using System.Text;
+using System.Threading;
+using System.Linq;
+using System.Reflection;
+using Microsoft.Data.Sqlite;
+using System.Runtime.InteropServices.Marshalling;
+
 public struct BodyType
 {
     public string Value { get; }
@@ -110,6 +113,9 @@ public abstract class Character
         {
             if (value.Length < 3 || value.Length > 12)
                 throw new ArgumentException("Name must be 3-12 characters");
+            if (string.IsNullOrWhiteSpace(value))
+                throw new ArgumentException("Name must be at least contain characters");
+
             Console.Clear();
             name = value;
         }
@@ -173,6 +179,12 @@ public class Kids : Character, ICharacterOperations
 
     public WeightClass WeightAdj { get; set; }
     public HeightClass HeightAdj { get; set; }
+
+    public string FOV { get; private set; } = string.Empty;
+    public string Gender { get; private set; } = string.Empty;
+    public string Traits { get; private set; } = string.Empty;
+
+
     public string HairColor { get; private set; } = string.Empty;
     public string Shirt { get; private set; } = string.Empty;
     public string Pants { get; private set; } = string.Empty;
@@ -190,6 +202,8 @@ public class Kids : Character, ICharacterOperations
     public string Parachute { get; private set; } = string.Empty;
     public string Trinkets { get; private set; } = string.Empty;
     public string Pets { get; private set; } = string.Empty;
+
+    public bool ColorBlindVision { get; set; } = false;
 
     public Kids()
     {
@@ -220,31 +234,28 @@ public class Kids : Character, ICharacterOperations
     {
         try
         {
-            Console.WriteLine("--- Character Info ---");
-            Console.WriteLine($"User ID: {this.Id}");
-            Console.WriteLine($"Name: {Name}");
-            Console.WriteLine($"Age: {Age}");
-            Console.WriteLine($"Body Type: {BodyType}");
-            Console.WriteLine($"Weight: {WeightAdj}");
-            Console.WriteLine($"Height: {HeightAdj}");
-            Console.WriteLine($"Hair Color: {HairColor}");
-            Console.WriteLine($"Shirt: {Shirt}");
-            Console.WriteLine($"Pants: {Pants}");
-            Console.WriteLine($"Markings: {Markings}");
-            Console.WriteLine($"Cosmetics: {Cosmetics}");
-            Console.WriteLine($"Helmet: {Helmet}");
-            Console.WriteLine($"Armor Type: {ArmorType}");
-            Console.WriteLine($"Shoe Type: {ShoeType}");
-            Console.WriteLine($"Mask Type: {MaskType}");
-            Console.WriteLine($"Armor Class: {ArmorWeight}");
-            Console.WriteLine($"Backpack: {Backpack}");
-            Console.WriteLine($"Gloves: {Gloves}");
-            Console.WriteLine($"Goggles: {Goggles}");
-            Console.WriteLine($"Weapon: {WeaponType}");
-            Console.WriteLine($"Parachute: {Parachute}");
-            Console.WriteLine($"Trinkets: {Trinkets}");
-            Console.WriteLine($"Pet: {Pets}");
-            Console.WriteLine("------------------------");
+            SurvivalOfDomesticKids.ApplyTheme(ConsoleColor.White, ConsoleColor.DarkGreen);
+            int w = Math.Min(Console.WindowWidth, 80);
+            string border = new string('-', w);
+            Console.WriteLine(border);
+            string title = "CHARACTER SUMMARY";
+            int pad = Math.Max(0, (w - title.Length) / 2);
+            Console.WriteLine(new string(' ', pad) + title);
+            Console.WriteLine(border);
+            Console.WriteLine($"Id: {this.Id}    Name: {Name}    Age: {Age}");
+            Console.WriteLine($"Body: {BodyType}    Weight: {WeightAdj}    Height: {HeightAdj}");
+            Console.WriteLine();
+            Console.WriteLine($"FOV: {FOV}    Gender: {Gender}    Traits: {Traits}");
+            Console.WriteLine();
+            Console.WriteLine("Appearance / Equipment:");
+            Console.WriteLine($"Hair: {HairColor}   Shirt: {Shirt}   Pants: {Pants}");
+            Console.WriteLine($"Armor: {ArmorType} ({ArmorWeight})   Helmet: {Helmet}   Mask: {MaskType}");
+            Console.WriteLine($"Weapon: {WeaponType}   Parachute: {Parachute}");
+            Console.WriteLine($"Backpack: {Backpack}   Gloves: {Gloves}   Goggles: {Goggles}");
+            Console.WriteLine($"Trinkets: {Trinkets}   Pets: {Pets}");
+            Console.WriteLine($"Color-Blind Vision: {(this.ColorBlindVision ? "Yes" : "No")} ");
+            Console.WriteLine(border);
+            SurvivalOfDomesticKids.ResetTheme();
         }
         catch (Exception ex)
         {
@@ -316,14 +327,21 @@ public class Kids : Character, ICharacterOperations
             SetEquipment();
 
             creationSuccessful = true;
-            // persist new character immediately
             try
             {
                 SaveCharacter();
+                if (this.Id != 0)
+                {
+                    Console.WriteLine($"Character saved with Id: {this.Id}");
+                }
+                else
+                {
+                    Console.WriteLine("Character saved but no Id was assigned (DB may be unavailable).");
+                }
             }
             catch
             {
-                // ignore DB save errors here; event still fires
+                Console.WriteLine("Character creation completed locally but failed to persist to database.");
             }
             CharacterCreated?.Invoke(this, Name);
 
@@ -401,6 +419,35 @@ public class Kids : Character, ICharacterOperations
                 HandleException(ex);
             }
         }
+
+        // Prompt for Color Blind Vision (Y/N)
+        while (true)
+        {
+            Console.WriteLine("--- New Kid's Info ---");
+            Console.Write("Turn on color-blind vision? (Y/N): ");
+            var cbInput = Console.ReadLine() ?? string.Empty;
+            cbInput = cbInput.Trim();
+            if (cbInput.Equals("Y", StringComparison.OrdinalIgnoreCase))
+            {
+                Console.Clear();
+                Console.WriteLine("Color-Blind Vision Activated to the user!");
+                Thread.Sleep(670);
+                Console.Clear();
+                this.ColorBlindVision = true;
+                break;
+            }
+            if (cbInput.Equals("N", StringComparison.OrdinalIgnoreCase))
+            {
+                this.ColorBlindVision = false;
+                break;
+            }
+
+            Console.Clear();
+            Console.WriteLine("Invalid input. Please enter 'Y' or 'N'.");
+            Thread.Sleep(DISPLAY_DELAY);
+            Console.Clear();
+        }
+
         Console.Clear();
     }
 
@@ -411,11 +458,14 @@ public class Kids : Character, ICharacterOperations
         {
             SurvivalOfDomesticKids.SlowWriteLine("Loading...", 80);
             Thread.Sleep(400);
+            Console.ReadKey(true);
         }
         catch
         {
             Console.WriteLine("Loading....");
             Thread.Sleep(1500);
+            Console.ReadKey(true);
+
         }
         finally
         {
@@ -424,49 +474,34 @@ public class Kids : Character, ICharacterOperations
     }
     private void SetAppearance()
     {
-        daddychill();
         BodyType = ChooseStruct<BodyType>("Body Type");
-        daddychill();
         WeightAdj = ChooseStruct<WeightClass>("Weight Adjustment");
-        daddychill();
         HeightAdj = ChooseStruct<HeightClass>("Height Adjustment");
-        daddychill();
+
+        FOV = Choose("Camera FOV", "1st Person", "2nd Person", "3rd Person");
+        Gender = Choose("Gender", "Male", "Female", "Gay", "Lesbian", "Femboy", "Tomboy", "Bisexual", "Futanari", "Asexual");
+        Traits = Choose("Character Traits", "The Cutie Patootie", "The Naughty", "The Kind", "The Introvert", "The Silent One", "The Black One", "The White One", "The Crippled One");
+
         HairColor = Choose("Hair Color", "Black", "Brown", "Blonde", "Red", "Grey");
     }
 
     private void SetEquipment()
     {
-        daddychill();
         Shirt = Choose("Shirt", "T-Shirt", "Jacket", "Long Sleeve", "Combat Shirt");
-        daddychill();
         Pants = Choose("Pants", "Jeans", "Cargo Pants", "Shorts", "Combat Trousers");
-        daddychill();
         Markings = Choose("Markings", "None", "Tattoo", "Scar", "Face Paint");
-        daddychill();
         Cosmetics = Choose("Cosmetics", "None", "War Paint", "Eye Black", "Camouflage Face");
-        daddychill();
         Helmet = Choose("Helmet Type", "None", "Cap", "Ballistic Helmet", "Military Helmet");
-        daddychill();
         ArmorType = Choose("Armor Type", "Flak Vest", "Light Plate", "Medium Vest", "Full Vest Armor");
-        daddychill();
         ShoeType = Choose("Shoe Type", "Sneakers", "Boots", "Combat Boots");
-        daddychill();
         MaskType = Choose("Mask Type", "None", "Balaclava", "Gas Mask", "Half Mask");
-        daddychill();
         ArmorWeight = ChooseStruct<ArmorClass>("Armor Weight Class");
-        daddychill();
         Backpack = Choose("Backpack", "Small Pack", "Medium Pack", "Large Tactical Pack");
-        daddychill();
         Gloves = Choose("Gloves", "None", "Fingerless Gloves", "Tactical Gloves");
-        daddychill();
         Goggles = Choose("Goggles", "None", "Sunglasses", "Tactical Goggles");
-        daddychill();
         WeaponType = Choose("Weapon Type", "Melee", "Pistol", "Rifle", "Shotgun", "SMG", "Sniper Rifle");
-        daddychill();
         Parachute = Choose("Parachute Cosmetics", "Default", "Camo Chute", "Digital Camo", "Red Stripes");
-        daddychill();
         Trinkets = Choose("Trinket Types", "Dog Tags", "Good Luck Charm", "Keychain", "Mini Totem");
-        daddychill();
         Pets = Choose("Pet to Bring", "None", "Dog", "Cat", "Hawk", "Monkey");
     }
 
@@ -556,6 +591,9 @@ public class Kids : Character, ICharacterOperations
                         BodyType = this.BodyType.ToString(),
                         WeightAdj = this.WeightAdj.ToString(),
                         HeightAdj = this.HeightAdj.ToString(),
+                        FOV = this.FOV,
+                        Gender = this.Gender,
+                        Traits = this.Traits,
                         HairColor = this.HairColor,
                         Shirt = this.Shirt,
                         Pants = this.Pants,
@@ -573,46 +611,58 @@ public class Kids : Character, ICharacterOperations
                         Parachute = this.Parachute,
                         Trinkets = this.Trinkets,
                         Pets = this.Pets,
+                        ColorBlindVision = this.ColorBlindVision,
                         CreatedAt = DateTime.UtcNow
                     };
+                    // record special ability name and flag
                     if (this is SpecialKid sk)
                     {
                         entity.SpecialAbility = sk.SpecialAbility;
                     }
-                    if (this.Id != 0)
+                    else
                     {
-                        // preserve original CreatedAt when updating
-                        var existing = db.GetCharacterById(this.Id);
-                        if (existing != null && existing.CreatedAt != default)
-                            entity.CreatedAt = existing.CreatedAt;
+                        entity.SpecialAbility = null;
                     }
+
+                    bool savedToDb = false;
+
                     if (this.Id == 0)
                     {
                         var newId = db.InsertCharacter(entity);
                         if (newId > 0)
                         {
                             this.Id = newId;
+                            savedToDb = true;
                         }
                     }
                     else
                     {
-                        db.UpdateCharacter(entity);
+                        savedToDb = db.UpdateCharacter(entity);
                     }
-                    OnGameEvent?.Invoke($"Character {this.Name} saved to database");
-                 }
-                 catch (Exception ex)
-                 {
-                     // If EF is not available or DB fails, fallback to original behavior
-                     OnGameEvent?.Invoke($"DB save failed: {ex.Message}");
-                     Console.WriteLine($"Character {this.Name} saved successfully!");
-                 }
-             }
-         }
-         catch (Exception ex)
+
+                    if (savedToDb)
+                    {
+                        OnGameEvent?.Invoke($"Character {this.Name} saved to database (Id={this.Id})");
+                        Console.WriteLine($"Character saved to database with Id: {this.Id}");
+                    }
+                    else
+                    {
+                        OnGameEvent?.Invoke($"Character {this.Name} save returned no db confirmation");
+                        Console.WriteLine($"Character saved but database did not return confirmation. Id: {this.Id}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    OnGameEvent?.Invoke($"DB save failed: {ex.Message}");
+                    Console.WriteLine($"Character {this.Name} could not be saved to database: {ex.Message}");
+                }
+            }
+        }
+        catch (Exception ex)
         {
             HandleException(ex);
             throw;
-         }
+        }
     }
 
     public void LoadCharacterData()
@@ -633,7 +683,9 @@ public class Kids : Character, ICharacterOperations
             try { this.BodyType = BodyType.FromString(latest.BodyType ?? "Average"); } catch { }
             try { this.WeightAdj = WeightClass.FromString(latest.WeightAdj ?? "Normal"); } catch { }
             try { this.HeightAdj = HeightClass.FromString(latest.HeightAdj ?? "Average"); } catch { }
-
+            this.FOV = latest.FOV ?? string.Empty;
+            this.Gender = latest.Gender ?? string.Empty;
+            this.Traits = latest.Traits ?? string.Empty;
             this.HairColor = latest.HairColor ?? string.Empty;
             this.Shirt = latest.Shirt ?? string.Empty;
             this.Pants = latest.Pants ?? string.Empty;
@@ -651,27 +703,8 @@ public class Kids : Character, ICharacterOperations
             this.Parachute = latest.Parachute ?? string.Empty;
             this.Trinkets = latest.Trinkets ?? string.Empty;
             this.Pets = latest.Pets ?? string.Empty;
+            this.ColorBlindVision = latest.ColorBlindVision ?? false;
 
-            if (!string.IsNullOrWhiteSpace(latest.SpecialAbility))
-            {
-                var special = new SpecialKid(this, latest.SpecialAbility);
-                // replace fields of current object with special's fields via reflection
-                var kidType = typeof(Kids);
-                var fields = kidType.GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                foreach (var f in fields)
-                {
-                    var val = f.GetValue(special);
-                    f.SetValue(this, val);
-                }
-                // also copy Character fields
-                var charType = typeof(Character);
-                var cfields = charType.GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                foreach (var f in cfields)
-                {
-                    var val = f.GetValue(special);
-                    f.SetValue(this, val);
-                }
-            }
             OnGameEvent?.Invoke($"Character loaded from DB: {this.Name}");
         }
         catch (Exception ex)
@@ -684,7 +717,6 @@ public class Kids : Character, ICharacterOperations
 
     public void EditInteractive()
     {
-        // allow editing all sections by reusing internal flows
         SetBasicInfo();
         SetAppearance();
         SetEquipment();
@@ -705,7 +737,9 @@ public class Kids : Character, ICharacterOperations
             try { this.BodyType = BodyType.FromString(latest.BodyType ?? "Average"); } catch { }
             try { this.WeightAdj = WeightClass.FromString(latest.WeightAdj ?? "Normal"); } catch { }
             try { this.HeightAdj = HeightClass.FromString(latest.HeightAdj ?? "Average"); } catch { }
-
+            this.FOV = latest.FOV ?? string.Empty;
+            this.Gender = latest.Gender ?? string.Empty;
+            this.Traits = latest.Traits ?? string.Empty;
             this.HairColor = latest.HairColor ?? string.Empty;
             this.Shirt = latest.Shirt ?? string.Empty;
             this.Pants = latest.Pants ?? string.Empty;
@@ -723,25 +757,8 @@ public class Kids : Character, ICharacterOperations
             this.Parachute = latest.Parachute ?? string.Empty;
             this.Trinkets = latest.Trinkets ?? string.Empty;
             this.Pets = latest.Pets ?? string.Empty;
+            this.ColorBlindVision = latest.ColorBlindVision ?? false;
 
-            if (!string.IsNullOrWhiteSpace(latest.SpecialAbility))
-            {
-                var special = new SpecialKid(this, latest.SpecialAbility);
-                var kidType = typeof(Kids);
-                var fields = kidType.GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                foreach (var f in fields)
-                {
-                    var val = f.GetValue(special);
-                    f.SetValue(this, val);
-                }
-                var charType = typeof(Character);
-                var cfields = charType.GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                foreach (var f in cfields)
-                {
-                    var val = f.GetValue(special);
-                    f.SetValue(this, val);
-                }
-            }
             OnGameEvent?.Invoke($"Character loaded from DB: {this.Name}");
         }
         catch (Exception ex)
@@ -792,7 +809,6 @@ public class SpecialKid : Kids
         }
         catch
         {
-            // best-effort copy; ignore errors
         }
     }
 
@@ -804,18 +820,6 @@ public class SpecialKid : Kids
         Console.WriteLine("------------------------");
     }
 
-    public void DisplayInfo(bool showAbilityDescription)
-    {
-        if (showAbilityDescription)
-        {
-            DisplayInfo();
-        }
-        else
-        {
-            base.DisplayInfo();
-        }
-    }
-
     private string GetAbilityDescription()
     {
         return SpecialAbility switch
@@ -825,6 +829,10 @@ public class SpecialKid : Kids
             "The Speedster" => "Exchange armor and HP for the fastest speed. Greater attack and firing speed but low accuracy.",
             "The Gunslinger" => "Expert gunman with perfect accuracy. Compensated HP and armor; the sniper of the game.",
             "The Warrior" => "Restricted to melee weapons only. HP buffed by 60% and attack speed increased by 90%.",
+            "The MasterBaiter" => "Able to attract other kids to enable to eliminate them *wink *wink",
+            "The Child Predator" => "Have X-ray vision higher attack for your defense, you are invisible temporarily until you attack you must only hunt one kid at a time for honor.",
+            "The Queen" => "Able to go ovipositor to lay eggs, your eggs will hatch parasites and will hug hosts! once they burst in the host, however you cannot move choose your hive wisely.",
+            "Heavenly Restriction" => "+25% Speed, +25% Strength, +25% Defense. An unyielding commitment to uphold the prestige of the heavens. You are the penultimate being among kids.",
             _ => "No special ability details available."
         };
     }
@@ -834,6 +842,22 @@ public class SurvivalOfDomesticKids
 {
     private static Kids currentKid = new Kids();
     private const int STORY_DELAY = 2000;
+
+    private static readonly ConsoleColor DefaultFg = Console.ForegroundColor;
+    private static readonly ConsoleColor DefaultBg = Console.BackgroundColor;
+
+    public static void ApplyTheme(ConsoleColor fg, ConsoleColor bg)
+    {
+        Console.ForegroundColor = fg;
+        Console.BackgroundColor = bg;
+        Console.Clear();
+    }
+
+    public static void ResetTheme()
+    {
+        Console.ForegroundColor = DefaultFg;
+        Console.BackgroundColor = DefaultBg;
+    }
 
     static SurvivalOfDomesticKids()
     {
@@ -874,7 +898,8 @@ public class SurvivalOfDomesticKids
             {
                 DisplayMainMenu();
                 string choice = Console.ReadLine() ?? string.Empty;
-
+                // restore original colors after user input so menu stays visible while typing
+                ResetTheme();
                 running = ProcessMainMenu(choice, running);
             }
             catch (Exception ex)
@@ -889,14 +914,19 @@ public class SurvivalOfDomesticKids
 
     private static void DisplayMainMenu()
     {
-        Console.WriteLine("SURVIVAL OF THE DOMESTIC KIDS" +
-            "\n--- Main Menu ---");
-        Console.WriteLine("[1] Manage saved Kids (Load / Edit / Delete)");
-        Console.WriteLine("[2] Create a new Kid (New Game)");
-        Console.WriteLine("[3] Campaign Mode");
-        Console.WriteLine("[4] Credits");
-        Console.WriteLine("[5] Exit");
-        Console.Write("Choose an option: ");
+        ApplyTheme(ConsoleColor.White, ConsoleColor.DarkBlue);
+        int w = Math.Min(Console.WindowWidth, 80);
+        string border = new string('=', w);
+        Console.WriteLine(border);
+        int pad = Math.Max(0, (w - "SURVIVAL OF THE DOMESTIC KIDS".Length) / 2);
+        Console.WriteLine(new string(' ', pad) + "SURVIVAL OF THE DOMESTIC KIDS");
+        Console.WriteLine(border + "\n");
+        Console.WriteLine("  [1] Manage saved Kids (Load / Edit / Delete)");
+        Console.WriteLine("  [2] Create a new Kid (New Game)");
+        Console.WriteLine("  [3] Campaign Mode");
+        Console.WriteLine("  [4] Credits");
+        Console.WriteLine("  [5] Exit");
+        Console.Write("\n  Choose an option: ");
     }
 
     private static bool ProcessMainMenu(string choice, bool running)
@@ -925,6 +955,31 @@ public class SurvivalOfDomesticKids
         return running;
     }
 
+    private static bool AskYesNo(string prompt)
+    {
+        while (true)
+        {
+            Console.Write(prompt + " (Y/N): ");
+            var input = Console.ReadLine() ?? string.Empty;
+            input = input.Trim();
+            if (input.Equals("Y", StringComparison.OrdinalIgnoreCase))
+            {
+                Console.Clear();
+                return true;
+            }
+            if (input.Equals("N", StringComparison.OrdinalIgnoreCase))
+            {
+                Console.Clear();
+                return false;
+            }
+
+            Console.Clear();
+            Console.WriteLine("Invalid input. Please enter 'Y' or 'N'.");
+            Thread.Sleep(700);
+            Console.Clear();
+        }
+    }
+
     private static void HandleLoadGame()
     {
         Console.Clear();
@@ -948,20 +1003,49 @@ public class SurvivalOfDomesticKids
             }
 
             Console.WriteLine();
-            Console.Write("Enter Id to load or 'C' to cancel: ");
-            string? input = Console.ReadLine();
-            if (string.IsNullOrWhiteSpace(input) || input.Trim().Equals("C", StringComparison.OrdinalIgnoreCase))
+            int id;
+            while (true)
             {
-                Console.Clear();
-                return;
-            }
+                Console.Write("Enter Id to load or 'C' to cancel: ");
+                string? input = Console.ReadLine();
+                if (input == null)
+                {
+                    Console.Clear();
+                    Console.WriteLine("Invalid input. Please enter a numeric Id or 'C' to cancel.");
+                    Thread.Sleep(700);
+                    Console.Clear();
+                    continue;
+                }
 
-            if (!int.TryParse(input.Trim(), out int id))
-            {
-                Console.WriteLine("Invalid id. Press any key to return.");
-                Console.ReadKey(true);
-                Console.Clear();
-                return;
+                if (input.Length > 0 && input.Trim().Length == 0)
+                {
+                    Console.Clear();
+                    Console.WriteLine("This won't do. Returning to options...");
+                    Thread.Sleep(900);
+                    Console.Clear();
+                    return;
+                }
+
+                var trimmed = input.Trim();
+                if (trimmed.Equals("C", StringComparison.OrdinalIgnoreCase))
+                {
+                    Console.Clear();
+                    return;
+                }
+                if (!int.TryParse(trimmed, out id))
+                {
+                    Console.Clear();
+                    Console.WriteLine("Invalid id. Please enter a numeric Id or 'C' to cancel.");
+                    Thread.Sleep(900);
+                    Console.Clear();
+                    Console.WriteLine("--- Saved Characters ---");
+                    foreach (var c in list)
+                    {
+                        Console.WriteLine($"Id:{c.Id} Name:{c.Name} Age:{c.Age} Ability:{c.SpecialAbility}");
+                    }
+                    continue;
+                }
+                break;
             }
 
             var entity = db.GetCharacterById(id);
@@ -1011,141 +1095,187 @@ public class SurvivalOfDomesticKids
                         Console.ReadKey(true);
                         break;
                     case "3":
-                        Console.Clear();
-                        Console.Write($"Are you sure you want to delete '{currentKid.Name}' (Id {currentKid.Id})? (Y/N): ");
-                        var conf = Console.ReadLine() ?? string.Empty;
-                        if (conf.Trim().Equals("Y", StringComparison.OrdinalIgnoreCase))
+                        bool quitloop = true;
+                        while (quitloop)
                         {
-                            bool ok = db.DeleteCharacter(currentKid.Id);
-                            Console.WriteLine(ok ? "Character deleted." : "Delete failed or character not found.");
-                            if (ok)
+                            Console.Clear();
+                            bool confirm = AskYesNo($"Are you sure you want to delete '{currentKid.Name}' (Id {currentKid.Id})?");
+                            if (confirm)
                             {
-                                currentKid = new Kids();
-                                currentKid.CharacterCreated += HandleCharacterCreated;
-                                managing = false;
+                                bool ok = db.DeleteCharacter(currentKid.Id);
+                                Console.WriteLine(ok ? "Character deleted." : "Delete failed or character not found.");
+                                if (ok)
+                                {
+                                    currentKid = new Kids();
+                                    currentKid.CharacterCreated += HandleCharacterCreated;
+                                    managing = false;
+                                }
+                                quitloop = false;
+                            }
+                            else
+                            {
+                                Console.WriteLine("Delete cancelled.");
+                                Console.WriteLine("Press any key to continue...");
+                                Console.ReadKey(true);
+                                quitloop = false;
                             }
                         }
-                        else
-                        {
-                            Console.WriteLine("Delete cancelled.");
-                        }
-                        Console.WriteLine("Press any key to continue...");
-                        Console.ReadKey(true);
                         break;
-                    default:
+
+                    case "4":
                         managing = false;
+                        break;
+
+                    default:
+                        managing = true;
                         break;
                 }
             }
             Console.Clear();
-         }
-         catch (InvalidOperationException ex)
-         {
+        }
+        catch (InvalidOperationException ex)
+        {
             Console.WriteLine(ex.Message);
             Thread.Sleep(670);
             Console.Clear();
-         }
-     }
+        }
+    }
 
     private static void HandleNewGame()
     {
         Console.Clear();
-        // create a fresh instance so Id == 0 and SaveCharacter() will INSERT not UPDATE
         var newKid = new Kids();
         newKid.CharacterCreated += HandleCharacterCreated;
         newKid.NewGame();
 
-        // After creation, ask whether to assign a special ability to this kid
-        if (newKid != null && newKid.ValidateCharacter())
+        bool wantsSpecial = AskYesNo("Do you want to assign a Special Ability to this kid now?");
+        if (wantsSpecial)
         {
-            Console.Write("Do you want to assign a Special Ability to this kid now? (Y/N): ");
-            var ans = Console.ReadLine() ?? string.Empty;
-            if (ans.Trim().Equals("Y", StringComparison.OrdinalIgnoreCase))
+            Console.Clear();
+            Console.WriteLine("--- Special Kid Creation ---");
+            Console.WriteLine("Select an ability for the Special Kid:");
+            string[] abilities = new string[]
             {
+                     "The Lurker",
+                     "The Tanky",
+                     "The Speedster",
+                     "The Gunslinger",
+                     "The Warrior",
+                     "The MasterBaiter",
+                     "The Child Predator",
+                     "The Queen"
+            };
+            string[] descriptions = new string[]
+            {
+                     "Fast and camouflaged. Lurks unsuspected enemies and kills them without fail. If you are spotted you are in grave danger.",
+                     "Buffed and slowed kid with the highest HP and the slowest speed. You are the juggernaut.",
+                     "Exchange armor and HP for the fastest speed. Greater attack and firing speed but low accuracy.",
+                     "Expert gunman with perfect accuracy. Compensated HP and armor; the sniper of the game.",
+                     "Restricted to melee weapons only. HP buffed by 60% and attack speed increased by 90%.",
+                     "Able to distract and bait other kids; increases chances to isolate targets.",
+                     "Has enhanced perception; temporarily reveals nearby opponents and deals bonus damage when initiating attacks.",
+                     "Unique command ability to spawn temporary allies; high risk/high reward playstyle."
+            };
+
+            for (int i = 0; i < abilities.Length; i++)
+            {
+                Console.WriteLine($"[{i + 1}] {abilities[i]} - {descriptions[i]}");
+            }
+
+            int choice = 0;
+            bool canceledApplyHeavenly = false;
+            while (true)
+            {
+                Console.Write($"Enter ability choice (1-{abilities.Length}) or C to cancel: ");
+                string? input = Console.ReadLine();
+                if (string.IsNullOrWhiteSpace(input))
+                {
+                    Console.Clear();
+                    Console.WriteLine("Invalid input. Please enter a number between 1 and " + abilities.Length + ".");
+                    Thread.Sleep(1000);
+                    Console.Clear();
+                    Console.WriteLine("--- Special Kid Creation ---");
+                    Console.WriteLine("Select an ability for the Special Kid:");
+                    for (int i = 0; i < abilities.Length; i++)
+                    {
+                        Console.WriteLine($"[{i + 1}] {abilities[i]} - {descriptions[i]}");
+                    }
+                    continue;
+                }
+                input = input.Trim();
+                if (input.Equals("C", StringComparison.OrdinalIgnoreCase))
+                {
+                    Console.Clear();
+                    var heavenly = new SpecialKid(newKid, "Heavenly Restriction");
+                    currentKid = heavenly;
+                    currentKid.CharacterCreated += HandleCharacterCreated;
+                    try { currentKid.SaveCharacter(); } catch { }
+                    Console.WriteLine("Heavenly Restriction applied: +25% Speed, +25% Strength.");
+                    Console.WriteLine("Press any key to continue...");
+                    Console.ReadKey(true);
+                    Console.Clear();
+                    canceledApplyHeavenly = true;
+                    break;
+                }
+                if (int.TryParse(input, out int parsed) && parsed >= 1 && parsed <= abilities.Length)
+                {
+                    choice = parsed;
+                    break;
+                }
+
+                Console.Clear();
+                Console.WriteLine("Invalid input. Please enter a number between 1 and " + abilities.Length + ".");
+                Thread.Sleep(1000);
                 Console.Clear();
                 Console.WriteLine("--- Special Kid Creation ---");
                 Console.WriteLine("Select an ability for the Special Kid:");
-                string[] abilities = new string[]
-                {
-                    "The Lurker",
-                    "The Tanky",
-                    "The Speedster",
-                    "The Gunslinger",
-                    "The Warrior"
-                };
-                string[] descriptions = new string[]
-                {
-                    "Fast and camouflaged. Lurks unsuspected enemies and kills them without fail. If you are spotted you are in grave danger.",
-                    "Buffed and slowed kid with the highest HP and the slowest speed. You are the juggernaut.",
-                    "Exchange armor and HP for the fastest speed. Greater attack and firing speed but low accuracy.",
-                    "Expert gunman with perfect accuracy. Compensated HP and armor; the sniper of the game.",
-                    "Restricted to melee weapons only. HP buffed by 60% and attack speed increased by 90%."
-                };
-
                 for (int i = 0; i < abilities.Length; i++)
                 {
                     Console.WriteLine($"[{i + 1}] {abilities[i]} - {descriptions[i]}");
                 }
+            }
 
-                int choice = 0;
-                while (true)
+            if (canceledApplyHeavenly)
+            {
+                return;
+            }
+
+            if (choice != 0)
+            {
+                var selectedAbility = abilities[choice - 1];
+                var specialKid = new SpecialKid(newKid, selectedAbility);
+                currentKid = specialKid;
+                currentKid.CharacterCreated += HandleCharacterCreated;
+                try
                 {
-                    Console.Write("Enter ability choice (1-5) or C to cancel: ");
-                    string? input = Console.ReadLine();
-                    if (string.IsNullOrWhiteSpace(input))
-                    {
-                        Console.Clear();
-                        Console.WriteLine("Invalid input. Please enter a number between 1 and 5.");
-                        Thread.Sleep(1000);
-                        Console.Clear();
-                        continue;
-                    }
-                    input = input.Trim();
-                    if (input.Equals("C", StringComparison.OrdinalIgnoreCase))
-                    {
-                        Console.Clear();
-                        break;
-                    }
-                    if (int.TryParse(input, out int parsed) && parsed >= 1 && parsed <= abilities.Length)
-                    {
-                        choice = parsed;
-                        break;
-                    }
-
-                    Console.Clear();
-                    Console.WriteLine("Invalid input. Please enter a number between 1 and 5.");
-                    Thread.Sleep(1000);
-                    Console.Clear();
+                    currentKid.SaveCharacter();
                 }
+                catch { }
 
-                if (choice != 0)
-                {
-                    var selectedAbility = abilities[choice - 1];
-                    var specialKid = new SpecialKid(newKid, selectedAbility);
-                    currentKid = specialKid;
-                    currentKid.CharacterCreated += HandleCharacterCreated;
-                    try
-                    {
-                        currentKid.SaveCharacter(); // update DB with special ability
-                    }
-                    catch { }
-
-                    Console.WriteLine($"Ability '{selectedAbility}' applied to the new character.");
-                    Console.WriteLine("Press any key to continue...");
-                    Console.ReadKey(true);
-                    Console.Clear();
-                }
-                else
-                {
-                    currentKid = newKid;
-                }
+                Console.WriteLine($"Ability '{selectedAbility}' applied to the new character.");
+                Console.WriteLine("Press any key to continue...");
+                Console.ReadKey(true);
+                Console.Clear();
             }
             else
             {
                 currentKid = newKid;
             }
         }
+        else
+        {
+            Console.Clear();
+            var heavenlyDecline = new SpecialKid(newKid, "Heavenly Restriction");
+            currentKid = heavenlyDecline;
+            currentKid.CharacterCreated += HandleCharacterCreated;
+            try { currentKid.SaveCharacter(); } catch { }
+            Console.WriteLine("Heavenly Restriction applied (declined selection): +25% Speed, +25% Strength, +25% Defense.");
+            Console.WriteLine("Press any key to continue...");
+            Console.ReadKey(true);
+            Console.Clear();
+        }
     }
+
 
     private static void HandleCampaignMode()
     {
@@ -1197,11 +1327,35 @@ public class SurvivalOfDomesticKids
         };
 
         ClearInputBuffer();
-        foreach (string line in text)
+        Console.WriteLine("Press 'S' to skip the story or any other key to start...");
+        var k = Console.ReadKey(true);
+        if (k.Key == ConsoleKey.S)
         {
-            SlowWriteLine(line, 10);
-            Thread.Sleep(STORY_DELAY);
+            Console.Clear();
+            Console.WriteLine("Story skipped.");
+            Thread.Sleep(600);
+            Console.Clear();
+            return;
         }
+
+        for (int x = 0; x < text.Length; x++)
+        {
+            SlowWriteLine(text[x]);
+            Thread.Sleep(STORY_DELAY);
+            if (Console.KeyAvailable)
+            {
+                var key = Console.ReadKey(true);
+                if (key.Key == ConsoleKey.S)
+                {
+                    Console.Clear();
+                    Console.WriteLine("Story skipped.");
+                    Thread.Sleep(600);
+                    Console.Clear();
+                    return;
+                }
+            }
+        }
+
         ClearInputBuffer();
         WaitForUserInput();
     }
@@ -1211,7 +1365,6 @@ public class SurvivalOfDomesticKids
         ClearInputBuffer();
         Console.WriteLine("\n═══════════════════════════════════════");
         SlowWriteLine("Story complete. Press any key to continue...");
-        // Wait for a fresh key press
         while (!Console.KeyAvailable)
             Thread.Sleep(50);
         Console.ReadKey(true);
@@ -1242,20 +1395,45 @@ public class SurvivalOfDomesticKids
     public static void Credits()
     {
         ClearInputBuffer();
-        SlowWriteLine("=== GAME CREDITS ===");
-        SlowWriteLine("Game Developers: AJ Penaflor/Mark Jetro Munoz");
-        SlowWriteLine("Story Writer: AJ Penaflor");
-        SlowWriteLine("Lead Programmers: AJ Penaflor/Mark Jetro Munoz");
-        SlowWriteLine("Special Thanks to Joyce Ann My girlfriend to motivate me to code! This message is by Aj Penaflor the BackEnd developer!");
-        SlowWriteLine("This message from Mark Munoz: Special Thanks to Kaezy My girlfriend to motivate my passion in Programming!");
-        SlowWriteLine("====================");
-
+        ApplyTheme(ConsoleColor.Yellow, ConsoleColor.DarkMagenta);
+        Console.Clear();
+        int maxWidth = Math.Min(Console.WindowWidth, 80);
+        string border = new string('=', maxWidth);
+        void WriteCentered(string s)
+        {
+            if (s == null) s = string.Empty;
+            int pad = Math.Max(0, (maxWidth - s.Length) / 2);
+            Console.WriteLine(new string(' ', pad) + s);
+        }
+        Console.WriteLine(border);
+        WriteCentered("GAME CREDITS");
+        Console.WriteLine(border + "\n");
+        WriteCentered("Production Team");
+        Console.WriteLine();
+        WriteCentered("Game Directors: AJ Penaflor, Mark Jetro Munoz");
+        WriteCentered("Lead Programmers: AJ Penaflor, Mark Jetro Munoz");
+        WriteCentered("Story Writer: AJ Penaflor");
+        Console.WriteLine();
+        WriteCentered("Special Thanks");
+        Console.WriteLine();
+        WriteCentered("Joyce Ann — for motivation and support");
+        WriteCentered("Kaezy — for encouragement and inspiration");
+        Console.WriteLine();
+        WriteCentered("Database & Tools");
+        Console.WriteLine();
+        WriteCentered("SQLite / MySQL (optional) for local saves");
+        Console.WriteLine();
+        Console.WriteLine(border);
+        Console.WriteLine();
+        SlowWriteLine("Thank you for playing.");
+        SlowWriteLine("We appreciate feedback and bug reports.");
+        Console.WriteLine();
         ClearInputBuffer();
-        SlowWriteLine("\nPress any key to return to the menu...");
+        SlowWriteLine("Press any key to return to the menu...");
         while (!Console.KeyAvailable)
             Thread.Sleep(50);
         Console.ReadKey(true);
+        ResetTheme();
         Console.Clear();
     }
-
 }
